@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebActive Monitor — Kiểm tra Tập trung & Trạng thái Web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .pulse-dot {
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.85; }
+      70% { transform: scale(1.8); opacity: 0; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+    .log-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .log-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .log-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .log-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Reset Confirmation Modal -->
+  <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+          <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Đặt lại toàn bộ dữ liệu?</h3>
+          <p class="text-xs text-slate-500">Hành động này sẽ xóa bộ đếm phiên hiện tại và nhật ký đã lưu.</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 mt-5">
+        <button id="btn-cancel-reset" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+          Hủy
+        </button>
+        <button id="btn-confirm-reset" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">
+          Xóa &amp; Bắt đầu lại
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="activity" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">WebActive Monitor</h1>
+          <p class="text-xs text-slate-500 hidden sm:block truncate">Nhận diện rời tab, thoát web, dừng load &amp; thiếu tập trung</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <!-- Live Status Pill -->
+        <div id="status-pill" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="relative flex h-2.5 w-2.5">
+            <span id="status-dot-ping" class="pulse-dot absolute inline-flex h-full w-full rounded-full bg-emerald-400"></span>
+            <span id="status-dot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+          </span>
+          <span id="status-text">Đang tập trung</span>
+        </div>
+
+        <button id="btn-pause-monitor" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">
+          <i data-lucide="pause" class="w-4 h-4"></i>
+          <span id="pause-btn-label" class="hidden sm:inline">Tạm dừng</span>
+        </button>
+
+        <button id="btn-open-reset" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Reset</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Hero Summary Strip: Focus Score + Timers -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Focus Score Card -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Điểm tập trung phiên này</span>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span id="focus-score-value" class="text-4xl font-extrabold text-slate-900">100%</span>
+              <span id="focus-grade" class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700">Rất tốt</span>
+            </div>
+          </div>
+          <div class="text-right">
+            <span class="text-xs text-slate-400 block">Tổng cảnh báo</span>
+            <span id="total-violations" class="text-2xl font-bold text-indigo-600">0</span>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div id="focus-progress-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 100%"></div>
+          </div>
+          <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
+            <span>Trạng thái tải trang: <strong id="load-status-label" class="text-slate-700">Đang kiểm tra...</strong></span>
+            <span>Mạng: <strong id="network-status-label" class="text-emerald-600">Online</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Time Breakdown Cards -->
+      <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Tổng phiên</span>
+            <i data-lucide="clock" class="w-4 h-4 text-indigo-500"></i>
+          </div>
+          <div class="mt-3">
+            <p id="timer-total" class="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">00:00</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Thời gian mở web</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Tập trung</span>
+            <i data-lucide="eye" class="w-4 h-4 text-emerald-500"></i>
+          </div>
+          <div class="mt-3">
+            <p id="timer-active" class="text-xl sm:text-2xl font-bold text-emerald-600 tabular-nums">00:00</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Đang tương tác</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Rời tab / Blur</span>
+            <i data-lucide="eye-off" class="w-4 h-4 text-amber-500"></i>
+          </div>
+          <div class="mt-3">
+            <p id="timer-away" class="text-xl sm:text-2xl font-bold text-amber-600 tabular-nums">00:00</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Mất tiêu điểm</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Idle / Đứng im</span>
+            <i data-lucide="moon" class="w-4 h-4 text-rose-500"></i>
+          </div>
+          <div class="mt-3">
+            <p id="timer-idle" class="text-xl sm:text-2xl font-bold text-rose-600 tabular-nums">00:00</p>
+            <p id="idle-countdown-label" class="text-[11px] text-slate-400 mt-0.5">Idle sau 15s</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Metrics Grid (8 Event Counters) -->
+    <section aria-label="Bộ đếm sự kiện">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500">Bộ đếm nhận diện hành vi</h2>
+        <span id="session-persist-badge" class="text-xs text-slate-500">Đang lưu lịch sử trên trình duyệt (localStorage)</span>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <!-- 1. Chuyển tab -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <i data-lucide="app-window" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">visibilitychange</span>
+          </div>
+          <p id="count-tab-switch" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Chuyển tab / Ẩn web</p>
+          <p class="text-[11px] text-slate-400 mt-1">Chuyển tab khác hoặc thu nhỏ trình duyệt</p>
+        </div>
+
+        <!-- 2. Thoát web / Reload -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">pagehide / unload</span>
+          </div>
+          <p id="count-page-exit" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Thoát web / Tải lại</p>
+          <p class="text-[11px] text-slate-400 mt-1">Đóng tab, rời URL hoặc nhấn F5 reload</p>
+        </div>
+
+        <!-- 3. Mất tiêu điểm cửa sổ -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
+              <i data-lucide="panel-top-inactive" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">window.blur</span>
+          </div>
+          <p id="count-window-blur" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Mất tiêu điểm cửa sổ</p>
+          <p class="text-[11px] text-slate-400 mt-1">Alt+Tab sang app khác hoặc click ngoài</p>
+        </div>
+
+        <!-- 4. Thiếu tập trung (Idle) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+              <i data-lucide="brain" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">inactivity</span>
+          </div>
+          <p id="count-idle" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Thiếu tập trung (Idle)</p>
+          <p class="text-[11px] text-slate-400 mt-1">Không di chuột, gõ phím hay cuộn trang</p>
+        </div>
+
+        <!-- 5. Dừng load / Đóng băng / Lag -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
+              <i data-lucide="octagon-pause" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">freeze / stall</span>
+          </div>
+          <p id="count-load-freeze" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Dừng load / Đóng băng</p>
+          <p class="text-[11px] text-slate-400 mt-1">Hủy tải trang, tab bị đóng băng hoặc treo</p>
+        </div>
+
+        <!-- 6. Chuột rời khỏi web -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+              <i data-lucide="mouse-pointer-2" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">mouseleave</span>
+          </div>
+          <p id="count-mouse-leave" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Chuột rời khỏi trang</p>
+          <p class="text-[11px] text-slate-400 mt-1">Con trỏ chuột di chuyển ra ngoài viewport</p>
+        </div>
+
+        <!-- 7. Mất kết nối mạng -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+              <i data-lucide="wifi-off" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">offline</span>
+          </div>
+          <p id="count-offline" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Gián đoạn mạng</p>
+          <p class="text-[11px] text-slate-400 mt-1">Mất kết nối internet khi đang mở web</p>
+        </div>
+
+        <!-- 8. Thao tác nhạy cảm (Copy / DevTools / Fullscreen) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs hover:border-indigo-300 transition">
+          <div class="flex items-center justify-between">
+            <span class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <i data-lucide="shield-alert" class="w-4 h-4"></i>
+            </span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">copy / devtools</span>
+          </div>
+          <p id="count-suspicious" class="mt-3 text-3xl font-extrabold text-slate-900 tabular-nums">0</p>
+          <p class="text-xs font-semibold text-slate-700 mt-0.5">Copy / Phím tắt / Resize</p>
+          <p class="text-[11px] text-slate-400 mt-1">Copy-paste, chuột phải, mở DevTools, thoát FS</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts + Controls / Test Sandbox -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left: Analytics Chart -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Biểu đồ phân bố sự kiện</h2>
+            <p class="text-xs text-slate-500">Cập nhật theo thời gian thực khi có tương tác hoặc vi phạm</p>
+          </div>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+            <button id="chart-mode-events" type="button" class="px-3 py-1 rounded-lg bg-white text-slate-900 shadow-xs transition">Số lần sự kiện</button>
+            <button id="chart-mode-time" type="button" class="px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">Tỷ lệ thời gian</button>
+          </div>
+        </div>
+        <div class="relative h-64 w-full">
+          <canvas id="activity-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Right: Settings & Quick Test Sandbox -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between gap-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Cấu hình &amp; Khu vực Test nhanh</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Tùy chỉnh ngưỡng nhận diện và bấm nút thử nghiệm ngay</p>
+
+          <!-- Settings -->
+          <div class="mt-4 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <label for="idle-threshold-select" class="text-sm text-slate-700 font-medium">Ngưỡng thiếu tập trung (Idle)</label>
+              <select id="idle-threshold-select" class="text-sm rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="5">5 giây (Test nhanh)</option>
+                <option value="10">10 giây</option>
+                <option value="15" selected>15 giây (Mặc định)</option>
+                <option value="30">30 giây</option>
+                <option value="60">60 giây</option>
+              </select>
+            </div>
+
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
+              <span class="text-sm text-slate-700 font-medium">Cảnh báo xác nhận trước khi thoát web</span>
+              <input id="toggle-beforeunload" type="checkbox" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+            </label>
+
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
+              <span class="text-sm text-slate-700 font-medium">Âm thanh cảnh báo khi rời tab / Idle</span>
+              <input id="toggle-sound" type="checkbox" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+            </label>
+
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
+              <span class="text-sm text-slate-700 font-medium">Lưu bộ đếm thoát web (localStorage)</span>
+              <input id="toggle-persist" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Quick Test Buttons -->
+        <div class="pt-4 border-t border-slate-100">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2.5">Nút thử nghiệm nhanh</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-test-fullscreen" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition">
+              <i data-lucide="maximize" class="w-3.5 h-3.5"></i>
+              <span>Toàn màn hình</span>
+            </button>
+            <button id="btn-test-stall" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-700 transition">
+              <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+              <span>Test Treo/Dừng 2s</span>
+            </button>
+            <button id="btn-test-stop-load" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-700 transition">
+              <i data-lucide="octagon-x" class="w-3.5 h-3.5"></i>
+              <span>Test window.stop()</span>
+            </button>
+            <button id="btn-test-reload" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 transition">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Test Tải lại trang</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Event Log Table -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Nhật ký sự kiện chi tiết</h2>
+          <p class="text-xs text-slate-500">Ghi nhận đầy đủ thời gian, loại sự kiện và thời lượng vắng mặt</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="log-filter-select" class="text-xs font-medium rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="all">Tất cả sự kiện</option>
+            <option value="tabSwitch">Chuyển tab / Ẩn web</option>
+            <option value="pageExit">Thoát web / Tải lại</option>
+            <option value="windowBlur">Mất tiêu điểm cửa sổ</option>
+            <option value="idle">Thiếu tập trung (Idle)</option>
+            <option value="loadFreeze">Dừng load / Đóng băng</option>
+            <option value="mouseLeave">Chuột rời trang</option>
+            <option value="offline">Mất mạng</option>
+            <option value="suspicious">Copy / Phím tắt / Resize</option>
+          </select>
+
+          <button id="btn-copy-report" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>Sao chép</span>
+          </button>
+
+          <button id="btn-export-json" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">
+            <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+            <span>JSON</span>
+          </button>
+
+          <button id="btn-export-csv" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white transition">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Xuất CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto max-h-96 log-scroll">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="py-3 px-4 font-semibold w-28">Thời gian</th>
+              <th class="py-3 px-4 font-semibold w-44">Loại sự kiện</th>
+              <th class="py-3 px-4 font-semibold">Chi tiết</th>
+              <th class="py-3 px-4 font-semibold text-right w-28">Thời lượng</th>
+            </tr>
+          </thead>
+          <tbody id="event-log-body" class="divide-y divide-slate-100 text-sm">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Technical Info Footer -->
+    <footer class="text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 pb-6">
+      <p>Web tĩnh 100% HTML/JS thuần — sẵn sàng tải lên GitHub Pages (chỉ cần file <code class="px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">index.html</code>).</p>
+      <p id="env-info" class="tabular-nums"></p>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'webactive_monitor_v1';
+      const LOADING_FLAG_KEY = 'webactive_loading_flag';
+
+      // Mark page as currently loading (cleared on window 'load')
+      function safeGetStorage(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+      }
+      function safeSetStorage(key, val) {
+        try { localStorage.setItem(key, val); } catch (e) {}
+      }
+      function safeRemoveStorage(key) {
+        try { localStorage.removeItem(key); } catch (e) {}
+      }
+
+      const previousLoadAborted = safeGetStorage(LOADING_FLAG_KEY) === 'loading';
+      safeSetStorage(LOADING_FLAG_KEY, 'loading');
+
+      const CATEGORY_META = {
+        tabSwitch:  { label: 'Chuyển tab',       badge: 'bg-amber-100 text-amber-800' },
+        pageExit:   { label: 'Thoát / Tải lại',  badge: 'bg-rose-100 text-rose-800' },
+        windowBlur: { label: 'Mất tiêu điểm',    badge: 'bg-orange-100 text-orange-800' },
+        idle:       { label: 'Thiếu tập trung',  badge: 'bg-purple-100 text-purple-800' },
+        loadFreeze: { label: 'Dừng load / Treo', badge: 'bg-sky-100 text-sky-800' },
+        mouseLeave: { label: 'Chuột rời web',    badge: 'bg-teal-100 text-teal-800' },
+        offline:    { label: 'Mất mạng',         badge: 'bg-red-100 text-red-800' },
+        suspicious: { label: 'Thao tác khác',    badge: 'bg-indigo-100 text-indigo-800' },
+        system:     { label: 'Hệ thống',         badge: 'bg-slate-100 text-slate-700' }
+      };
+
+      const defaultState = () => ({
+        counts: {
+          tabSwitch: 0,
+          pageExit: 0,
+          windowBlur: 0,
+          idle: 0,
+          loadFreeze: 0,
+          mouseLeave: 0,
+          offline: 0,
+          suspicious: 0
+        },
+        timers: {
+          totalSec: 0,
+          activeSec: 0,
+          awaySec: 0,
+          idleSec: 0
+        },
+        logs: [],
+        settings: {
+          idleThresholdSec: 15,
+          beforeUnloadGuard: false,
+          soundAlert: false,
+          persistData: true
+        }
+      });
+
+      let state = defaultState();
+
+      // Load saved state if available
+      (function restoreState() {
+        const raw = safeGetStorage(STORAGE_KEY);
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.settings && parsed.settings.persistData === false) {
+            state.settings.persistData = false;
+            return;
+          }
+          if (parsed && parsed.counts) {
+            state.counts = Object.assign(state.counts, parsed.counts);
+          }
+          if (parsed && parsed.timers) {
+            state.timers = Object.assign(state.timers, parsed.timers);
+          }
+          if (parsed && Array.isArray(parsed.logs)) {
+            state.logs = parsed.logs.slice(0, 200);
+          }
+          if (parsed && parsed.settings) {
+            state.settings = Object.assign(state.settings, parsed.settings);
+          }
+        } catch (e) {}
+      })();
+
+      // Runtime flags (not persisted)
+      let isMonitoring = true;
+      let isTabHidden = document.hidden;
+      let isWindowBlurred = !document.hasFocus();
+      let isIdle = false;
+      let isOffline = !navigator.onLine;
+      let isFrozen = false;
+      let lastActivityTs = Date.now();
+      let hiddenStartTs = null;
+      let blurStartTs = null;
+      let idleStartTs = null;
+      let lastHeartbeatTs = Date.now();
+      let chartMode = 'events';
+      let activityChart = null;
+      let mainInterval = null;
+      let lastResizeTs = 0;
+
+      // DOM elements
+      const el = {
+        statusPill: document.getElementById('status-pill'),
+        statusDotPing: document.getElementById('status-dot-ping'),
+        statusDot: document.getElementById('status-dot'),
+        statusText: document.getElementById('status-text'),
+        btnPause: document.getElementById('btn-pause-monitor'),
+        pauseBtnLabel: document.getElementById('pause-btn-label'),
+        btnOpenReset: document.getElementById('btn-open-reset'),
+        resetModal: document.getElementById('reset-modal'),
+        btnCancelReset: document.getElementById('btn-cancel-reset'),
+        btnConfirmReset: document.getElementById('btn-confirm-reset'),
+        focusScore: document.getElementById('focus-score-value'),
+        focusGrade: document.getElementById('focus-grade'),
+        focusBar: document.getElementById('focus-progress-bar'),
+        totalViolations: document.getElementById('total-violations'),
+        loadStatusLabel: document.getElementById('load-status-label'),
+        networkStatusLabel: document.getElementById('network-status-label'),
+        timerTotal: document.getElementById('timer-total'),
+        timerActive: document.getElementById('timer-active'),
+        timerAway: document.getElementById('timer-away'),
+        timerIdle: document.getElementById('timer-idle'),
+        idleCountdownLabel: document.getElementById('idle-countdown-label'),
+        countTabSwitch: document.getElementById('count-tab-switch'),
+        countPageExit: document.getElementById('count-page-exit'),
+        countWindowBlur: document.getElementById('count-window-blur'),
+        countIdle: document.getElementById('count-idle'),
+        countLoadFreeze: document.getElementById('count-load-freeze'),
+        countMouseLeave: document.getElementById('count-mouse-leave'),
+        countOffline: document.getElementById('count-offline'),
+        countSuspicious: document.getElementById('count-suspicious'),
+        idleThresholdSelect: document.getElementById('idle-threshold-select'),
+        toggleBeforeUnload: document.getElementById('toggle-beforeunload'),
+        toggleSound: document.getElementById('toggle-sound'),
+        togglePersist: document.getElementById('toggle-persist'),
+        sessionPersistBadge: document.getElementById('session-persist-badge'),
+        btnTestFullscreen: document.getElementById('btn-test-fullscreen'),
+        btnTestStall: document.getElementById('btn-test-stall'),
+        btnTestStopLoad: document.getElementById('btn-test-stop-load'),
+        btnTestReload: document.getElementById('btn-test-reload'),
+        chartModeEvents: document.getElementById('chart-mode-events'),
+        chartModeTime: document.getElementById('chart-mode-time'),
+        logFilterSelect: document.getElementById('log-filter-select'),
+        btnCopyReport: document.getElementById('btn-copy-report'),
+        btnExportJson: document.getElementById('btn-export-json'),
+        btnExportCsv: document.getElementById('btn-export-csv'),
+        eventLogBody: document.getElementById('event-log-body'),
+        toastContainer: document.getElementById('toast-container'),
+        envInfo: document.getElementById('env-info')
+      };
+
+      // Audio beep via Web Audio API
+      function playAlertBeep() {
+        if (!state.settings.soundAlert) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, ctx.currentTime);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.19);
+        } catch (e) {}
+      }
+
+      // Toast notifications
+      function showToast(message, tone) {
+        const colors = {
+          info: 'bg-slate-900 text-white',
+          warn: 'bg-amber-600 text-white',
+          danger: 'bg-rose-600 text-white',
+          success: 'bg-emerald-600 text-white'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium transition-all duration-300 ${colors[tone] || colors.info}`;
+        toast.textContent = message;
+        el.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(6px)';
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      function formatTimeMMSS(totalSeconds) {
+        const s = Math.max(0, Math.floor(totalSeconds));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+      }
+
+      function formatClock(dateObj) {
+        const pad = (n, len = 2) => String(n).padStart(len, '0');
+        return `${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}:${pad(dateObj.getSeconds())}.${pad(dateObj.getMilliseconds(), 3)}`;
+      }
+
+      function saveState() {
+        if (!state.settings.persistData) {
+          safeSetStorage(STORAGE_KEY, JSON.stringify({ settings: { persistData: false } }));
+          return;
+        }
+        safeSetStorage(STORAGE_KEY, JSON.stringify(state));
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function recordEvent(category, detail, durationSec, incrementCounter = true) {
+        if (!isMonitoring && category !== 'system') return;
+
+        if (incrementCounter && Object.prototype.hasOwnProperty.call(state.counts, category)) {
+          state.counts[category] += 1;
+        }
+
+        state.logs.unshift({
+          id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+          time: formatClock(new Date()),
+          iso: new Date().toISOString(),
+          category,
+          detail,
+          duration: typeof durationSec === 'number' ? `${durationSec.toFixed(1)}s` : '—'
+        });
+
+        if (state.logs.length > 200) {
+          state.logs.length = 200;
+        }
+
+        saveState();
+        renderAll();
+      }
+
+      function computeFocusScore() {
+        const total = state.timers.totalSec;
+        const violations =
+          state.counts.tabSwitch +
+          state.counts.pageExit +
+          state.counts.windowBlur +
+          state.counts.idle +
+          state.counts.loadFreeze +
+          state.counts.mouseLeave +
+          state.counts.offline +
+          state.counts.suspicious;
+
+        let timeRatio = 1;
+        if (total > 0) {
+          timeRatio = Math.max(0, Math.min(1, state.timers.activeSec / total));
+        }
+        const penalty = Math.min(60,
+          state.counts.tabSwitch * 4 +
+          state.counts.pageExit * 5 +
+          state.counts.windowBlur * 2 +
+          state.counts.idle * 3 +
+          state.counts.loadFreeze * 4 +
+          state.counts.suspicious * 2
+        );
+        const rawScore = Math.round(timeRatio * 100 - penalty * 0.5);
+        return {
+          score: Math.max(0, Math.min(100, rawScore)),
+          violations
+        };
+      }
+
+      function renderStatusPill() {
+        let label = 'Đang tập trung';
+        let pillCls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        let dotCls = 'bg-emerald-500';
+        let pingCls = 'bg-emerald-400';
+
+        if (!isMonitoring) {
+          label = 'Đã tạm dừng';
+          pillCls = 'bg-slate-100 text-slate-600 border-slate-300';
+          dotCls = 'bg-slate-400';
+          pingCls = 'hidden';
+        } else if (isOffline) {
+          label = 'Mất mạng (Offline)';
+          pillCls = 'bg-red-50 text-red-700 border-red-200';
+          dotCls = 'bg-red-500';
+          pingCls = 'bg-red-400';
+        } else if (isFrozen) {
+          label = 'Trang đóng băng';
+          pillCls = 'bg-sky-50 text-sky-700 border-sky-200';
+          dotCls = 'bg-sky-500';
+          pingCls = 'bg-sky-400';
+        } else if (isTabHidden) {
+          label = 'Đang rời tab';
+          pillCls = 'bg-rose-50 text-rose-700 border-rose-200';
+          dotCls = 'bg-rose-500';
+          pingCls = 'bg-rose-400';
+        } else if (isWindowBlurred) {
+          label = 'Mất tiêu điểm';
+          pillCls = 'bg-amber-50 text-amber-700 border-amber-200';
+          dotCls = 'bg-amber-500';
+          pingCls = 'bg-amber-400';
+        } else if (isIdle) {
+          label = 'Thiếu tập trung (Idle)';
+          pillCls = 'bg-purple-50 text-purple-700 border-purple-200';
+          dotCls = 'bg-purple-500';
+          pingCls = 'bg-purple-400';
+        }
+
+        el.statusPill.className = `inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${pillCls}`;
+        el.statusDot.className = `relative inline-flex rounded-full h-2.5 w-2.5 ${dotCls}`;
+        el.statusDotPing.className = pingCls === 'hidden' ? 'hidden' : `pulse-dot absolute inline-flex h-full w-full rounded-full ${pingCls}`;
+        el.statusText.textContent = label;
+      }
+
+      function renderLogs() {
+        const filter = el.logFilterSelect.value;
+        const filtered = filter === 'all'
+          ? state.logs
+          : state.logs.filter((item) => item.category === filter);
+
+        if (filtered.length === 0) {
+          el.eventLogBody.innerHTML = `
+            <tr>
+              <td colspan="4" class="py-8 px-4 text-center text-xs text-slate-400">
+                Chưa có sự kiện nào trong mục lọc này. Hãy thử chuyển tab, click ra ngoài, hoặc đứng im ${state.settings.idleThresholdSec} giây.
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        el.eventLogBody.innerHTML = filtered.map((item) => {
+          const meta = CATEGORY_META[item.category] || CATEGORY_META.system;
+          return `
+            <tr class="hover:bg-slate-50/80 transition">
+              <td class="py-2.5 px-4 text-xs font-mono text-slate-500 whitespace-nowrap">${escapeHtml(item.time)}</td>
+              <td class="py-2.5 px-4 whitespace-nowrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${meta.badge}">
+                  ${escapeHtml(meta.label)}
+                </span>
+              </td>
+              <td class="py-2.5 px-4 text-xs sm:text-sm text-slate-700">${escapeHtml(item.detail)}</td>
+              <td class="py-2.5 px-4 text-xs font-mono text-right text-slate-500 whitespace-nowrap">${escapeHtml(item.duration)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      function updateChart() {
+        if (typeof Chart === 'undefined') return;
+        const canvas = document.getElementById('activity-chart');
+        if (!canvas) return;
+
+        if (!activityChart) {
+          activityChart = new Chart(canvas.getContext('2d'), {
+            type: 'bar',
+            data: { labels: [], datasets: [] },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: { duration: 250 },
+              plugins: {
+                legend: { display: false }
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  ticks: { precision: 0, color: '#64748b', font: { size: 11 } },
+                  grid: { color: '#f1f5f9' }
+                },
+                x: {
+                  ticks: { color: '#475569', font: { size: 11 } },
+                  grid: { display: false }
+                }
+              }
+            }
+          });
+        }
+
+        if (chartMode === 'events') {
+          activityChart.config.type = 'bar';
+          activityChart.options.plugins.legend.display = false;
+          activityChart.options.scales = {
+            y: { beginAtZero: true, ticks: { precision: 0, color: '#64748b', font: { size: 11 } }, grid: { color: '#f1f5f9' } },
+            x: { ticks: { color: '#475569', font: { size: 11 } }, grid: { display: false } }
+          };
+          activityChart.data = {
+            labels: ['Chuyển tab', 'Thoát/Reload', 'Blur cửa sổ', 'Idle', 'Dừng/Treo', 'Chuột rời', 'Mất mạng', 'Khác'],
+            datasets: [{
+              label: 'Số lần',
+              data: [
+                state.counts.tabSwitch,
+                state.counts.pageExit,
+                state.counts.windowBlur,
+                state.counts.idle,
+                state.counts.loadFreeze,
+                state.counts.mouseLeave,
+                state.counts.offline,
+                state.counts.suspicious
+              ],
+              backgroundColor: [
+                '#f59e0b', '#f43f5e', '#fb923c', '#a855f7',
+                '#0ea5e9', '#14b8a6', '#ef4444', '#6366f1'
+              ],
+              borderRadius: 8,
+              maxBarThickness: 36
+            }]
+          };
+        } else {
+          activityChart.config.type = 'doughnut';
+          activityChart.options.plugins.legend = {
+            display: true,
+            position: 'bottom',
+            labels: { color: '#334155', font: { size: 12 }, padding: 14 }
+          };
+          activityChart.options.scales = {};
+          const active = Math.max(state.timers.activeSec, 0);
+          const away = Math.max(state.timers.awaySec, 0);
+          const idle = Math.max(state.timers.idleSec, 0);
+          const hasData = active + away + idle > 0;
+          activityChart.data = {
+            labels: ['Tập trung (giây)', 'Rời tab / Blur (giây)', 'Thiếu tập trung Idle (giây)'],
+            datasets: [{
+              data: hasData ? [active, away, idle] : [1, 0, 0],
+              backgroundColor: ['#10b981', '#f59e0b', '#a855f7'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
+            }]
+          };
+        }
+
+        activityChart.update();
+      }
+
+      function renderAll() {
+        const { score, violations } = computeFocusScore();
+
+        el.focusScore.textContent = `${score}%`;
+        el.totalViolations.textContent = String(violations);
+        el.focusBar.style.width = `${score}%`;
+
+        if (score >= 85) {
+          el.focusGrade.textContent = 'Rất tốt';
+          el.focusGrade.className = 'text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700';
+          el.focusBar.className = 'h-full bg-emerald-500 rounded-full transition-all duration-500';
+        } else if (score >= 60) {
+          el.focusGrade.textContent = 'Trung bình';
+          el.focusGrade.className = 'text-xs font-semibold px-2 py-0.5 rounded-md bg-amber-100 text-amber-700';
+          el.focusBar.className = 'h-full bg-amber-500 rounded-full transition-all duration-500';
+        } else {
+          el.focusGrade.textContent = 'Mất tập trung';
+          el.focusGrade.className = 'text-xs font-semibold px-2 py-0.5 rounded-md bg-rose-100 text-rose-700';
+          el.focusBar.className = 'h-full bg-rose-500 rounded-full transition-all duration-500';
+        }
+
+        el.timerTotal.textContent = formatTimeMMSS(state.timers.totalSec);
+        el.timerActive.textContent = formatTimeMMSS(state.timers.activeSec);
+        el.timerAway.textContent = formatTimeMMSS(state.timers.awaySec);
+        el.timerIdle.textContent = formatTimeMMSS(state.timers.idleSec);
+
+        el.countTabSwitch.textContent = String(state.counts.tabSwitch);
+        el.countPageExit.textContent = String(state.counts.pageExit);
+        el.countWindowBlur.textContent = String(state.counts.windowBlur);
+        el.countIdle.textContent = String(state.counts.idle);
+        el.countLoadFreeze.textContent = String(state.counts.loadFreeze);
+        el.countMouseLeave.textContent = String(state.counts.mouseLeave);
+        el.countOffline.textContent = String(state.counts.offline);
+        el.countSuspicious.textContent = String(state.counts.suspicious);
+
+        el.networkStatusLabel.textContent = isOffline ? 'Offline' : 'Online';
+        el.networkStatusLabel.className = isOffline ? 'text-rose-600' : 'text-emerald-600';
+
+        el.sessionPersistBadge.textContent = state.settings.persistData
+          ? 'Đang lưu lịch sử trên trình duyệt (localStorage)'
+          : 'Chỉ lưu tạm trong phiên (không lưu localStorage)';
+
+        renderStatusPill();
+        renderLogs();
+        updateChart();
+      }
+
+      // --- Activity & Heartbeat Loop (1s) ---
+      function markUserActive() {
+        if (!isMonitoring) return;
+        lastActivityTs = Date.now();
+        if (isIdle) {
+          const idleDur = idleStartTs ? (Date.now() - idleStartTs) / 1000 : 0;
+          isIdle = false;
+          idleStartTs = null;
+          recordEvent('system', 'Người dùng tương tác trở lại sau trạng thái Idle', idleDur, false);
+        }
+      }
+
+      function startLoop() {
+        if (mainInterval) clearInterval(mainInterval);
+        lastHeartbeatTs = Date.now();
+        mainInterval = setInterval(() => {
+          const now = Date.now();
+          const driftMs = now - lastHeartbeatTs;
+          lastHeartbeatTs = now;
+
+          if (!isMonitoring) return;
+
+          // Detect main-thread stall / tab suspension (> 2.5s for a 1s interval)
+          if (driftMs > 2500 && !isTabHidden) {
+            const stallSec = driftMs / 1000;
+            recordEvent('loadFreeze', `Phát hiện trang bị treo / dừng xử lý (Event Loop trễ ${stallSec.toFixed(1)}s)`, stallSec, true);
+            showToast(`Phát hiện trang bị treo ${stallSec.toFixed(1)}s`, 'warn');
+          }
+
+          state.timers.totalSec += 1;
+
+          const inactiveSec = Math.floor((now - lastActivityTs) / 1000);
+          const threshold = Number(state.settings.idleThresholdSec) || 15;
+
+          if (!isTabHidden && !isWindowBlurred) {
+            if (!isIdle && inactiveSec >= threshold) {
+              isIdle = true;
+              idleStartTs = now;
+              recordEvent('idle', `Không có thao tác trong ${threshold} giây (Thiếu tập trung)`, null, true);
+              playAlertBeep();
+              showToast(`Phát hiện thiếu tập trung (Idle ${threshold}s)`, 'warn');
+            }
+            const remaining = Math.max(0, threshold - inactiveSec);
+            el.idleCountdownLabel.textContent = isIdle ? 'Đang Idle...' : `Idle sau ${remaining}s`;
+          } else {
+            el.idleCountdownLabel.textContent = 'Đang rời trang';
+          }
+
+          if (isTabHidden || isWindowBlurred) {
+            state.timers.awaySec += 1;
+          } else if (isIdle) {
+            state.timers.idleSec += 1;
+          } else {
+            state.timers.activeSec += 1;
+          }
+
+          if (state.timers.totalSec % 5 === 0) {
+            saveState();
+          }
+
+          // Update timers & score smoothly without rebuilding entire log table every second
+          el.timerTotal.textContent = formatTimeMMSS(state.timers.totalSec);
+          el.timerActive.textContent = formatTimeMMSS(state.timers.activeSec);
+          el.timerAway.textContent = formatTimeMMSS(state.timers.awaySec);
+          el.timerIdle.textContent = formatTimeMMSS(state.timers.idleSec);
+          const { score } = computeFocusScore();
+          el.focusScore.textContent = `${score}%`;
+          el.focusBar.style.width = `${score}%`;
+          if (chartMode === 'time') updateChart();
+        }, 1000);
+      }
+
+      // --- Browser Event Listeners ---
+
+      // 1. Visibility Change (Chuyển tab / Thu nhỏ)
+      document.addEventListener('visibilitychange', () => {
+        if (!isMonitoring) return;
+        if (document.hidden) {
+          isTabHidden = true;
+          hiddenStartTs = Date.now();
+          recordEvent('tabSwitch', 'Người dùng chuyển sang tab khác hoặc ẩn trình duyệt', null, true);
+          playAlertBeep();
+        } else {
+          const awayDur = hiddenStartTs ? (Date.now() - hiddenStartTs) / 1000 : 0;
+          isTabHidden = false;
+          hiddenStartTs = null;
+          lastActivityTs = Date.now();
+          recordEvent('system', 'Quay lại tab hiện tại', awayDur, false);
+        }
+      });
+
+      // 2. Window Blur / Focus (Mất tiêu điểm cửa sổ)
+      window.addEventListener('blur', () => {
+        if (!isMonitoring) return;
+        isWindowBlurred = true;
+        blurStartTs = Date.now();
+        // Avoid double-logging exact same moment if tab already hidden
+        if (!document.hidden) {
+          recordEvent('windowBlur', 'Cửa sổ trình duyệt mất tiêu điểm (Alt+Tab / click ứng dụng khác)', null, true);
+        } else {
+          renderStatusPill();
+        }
+      });
+
+      window.addEventListener('focus', () => {
+        if (!isMonitoring) return;
+        const dur = blurStartTs ? (Date.now() - blurStartTs) / 1000 : 0;
+        isWindowBlurred = false;
+        blurStartTs = null;
+        lastActivityTs = Date.now();
+        recordEvent('system', 'Cửa sổ trình duyệt lấy lại tiêu điểm', dur, false);
+      });
+
+      // 3. Page Exit / Reload (pagehide & beforeunload)
+      let exitLoggedThisUnload = false;
+      function logPageExit(reason) {
+        if (!isMonitoring || exitLoggedThisUnload) return;
+        exitLoggedThisUnload = true;
+        state.counts.pageExit += 1;
+        state.logs.unshift({
+          id: Date.now() + '-exit',
+          time: formatClock(new Date()),
+          iso: new Date().toISOString(),
+          category: 'pageExit',
+          detail: reason,
+          duration: '—'
+        });
+        if (state.logs.length > 200) state.logs.length = 200;
+        saveState();
+      }
+
+      window.addEventListener('beforeunload', (e) => {
+        if (state.settings.beforeUnloadGuard && isMonitoring) {
+          e.preventDefault();
+          e.returnValue = '';
+          recordEvent('pageExit', 'Cố gắng thoát hoặc tải lại trang (đã bật cảnh báo chặn)', null, true);
+        } else {
+          logPageExit('Thoát trang hoặc tải lại (beforeunload)');
+        }
+      });
+
+      window.addEventListener('pagehide', (e) => {
+        const msg = e.persisted
+          ? 'Rời trang (lưu vào bfcache / pagehide)'
+          : 'Đóng tab hoặc điều hướng khỏi web (pagehide)';
+        logPageExit(msg);
+      });
+
+      // 4. Page Lifecycle: Freeze / Resume & Load Completion
+      document.addEventListener('freeze', () => {
+        isFrozen = true;
+        recordEvent('loadFreeze', 'Trình duyệt đóng băng trang (Page Lifecycle freeze)', null, true);
+      });
+
+      document.addEventListener('resume', () => {
+        isFrozen = false;
+        recordEvent('system', 'Trang được khôi phục từ trạng thái đóng băng (resume)', null, false);
+      });
+
+      window.addEventListener('load', () => {
+        safeSetStorage(LOADING_FLAG_KEY, 'loaded');
+        el.loadStatusLabel.textContent = 'Hoàn tất (100%)';
+
+        // Check navigation type
+        try {
+          const navEntries = performance.getEntriesByType('navigation');
+          if (navEntries && navEntries.length > 0) {
+            const nav = navEntries[0];
+            if (nav.type === 'reload') {
+              recordEvent('system', `Trang vừa được tải lại (Reload — ${Math.round(nav.loadEventEnd || nav.duration)}ms)`, null, false);
+            } else if (nav.type === 'back_forward') {
+              recordEvent('system', 'Điều hướng bằng nút Back / Forward trình duyệt', null, false);
+            }
+          }
+        } catch (e) {}
+
+        if (previousLoadAborted) {
+          recordEvent('loadFreeze', 'Phát hiện phiên trước bị dừng load giữa chừng trước khi tải xong', null, true);
+        }
+      });
+
+      // 5. Mouse Leave Viewport
+      document.addEventListener('mouseleave', () => {
+        if (!isMonitoring) return;
+        recordEvent('mouseLeave', 'Con trỏ chuột di chuyển ra khỏi vùng hiển thị trang web', null, true);
+      });
+
+      // 6. Network Online / Offline
+      window.addEventListener('offline', () => {
+        isOffline = true;
+        recordEvent('offline', 'Mất kết nối mạng Internet (Offline)', null, true);
+        playAlertBeep();
+        showToast('Mất kết nối mạng!', 'danger');
+      });
+
+      window.addEventListener('online', () => {
+        isOffline = false;
+        recordEvent('system', 'Đã khôi phục kết nối mạng Internet (Online)', null, false);
+        showToast('Đã có mạng trở lại', 'success');
+      });
+
+      // 7. Suspicious / Extra Signals (Copy, Paste, ContextMenu, DevTools shortcuts, Resize, Fullscreen)
+      document.addEventListener('copy', () => {
+        recordEvent('suspicious', 'Phát hiện thao tác sao chép (Copy)', null, true);
+      });
+      document.addEventListener('paste', () => {
+        recordEvent('suspicious', 'Phát hiện thao tác dán nội dung (Paste)', null, true);
+      });
+      document.addEventListener('contextmenu', () => {
+        recordEvent('suspicious', 'Nhấn chuột phải mở menu ngữ cảnh (contextmenu)', null, true);
+      });
+      document.addEventListener('keydown', (e) => {
+        markUserActive();
+        const key = e.key ? e.key.toUpperCase() : '';
+        if (
+          e.key === 'F12' ||
+          ((e.ctrlKey || e.metaKey) && e.shiftKey && ['I', 'J', 'C'].includes(key)) ||
+          ((e.ctrlKey || e.metaKey) && key === 'U')
+        ) {
+          recordEvent('suspicious', `Nhấn phím tắt kiểm tra mã nguồn / DevTools (${e.key})`, null, true);
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        const now = Date.now();
+        if (now - lastResizeTs < 1200) return;
+        lastResizeTs = now;
+        const devToolsLikely = (window.outerWidth - window.innerWidth > 160) || (window.outerHeight - window.innerHeight > 160);
+        const note = devToolsLikely
+          ? `Thay đổi kích thước cửa sổ (${window.innerWidth}x${window.innerHeight}) — nghi ngờ mở DevTools`
+          : `Thay đổi kích thước cửa sổ (${window.innerWidth}x${window.innerHeight})`;
+        recordEvent('suspicious', note, null, true);
+      });
+
+      document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement) {
+          recordEvent('suspicious', 'Thoát khỏi chế độ toàn màn hình (Fullscreen)', null, true);
+          el.btnTestFullscreen.innerHTML = '<i data-lucide="maximize" class="w-3.5 h-3.5"></i><span>Toàn màn hình</span>';
+        } else {
+          recordEvent('system', 'Đã bật chế độ toàn màn hình (Fullscreen)', null, false);
+          el.btnTestFullscreen.innerHTML = '<i data-lucide="minimize" class="w-3.5 h-3.5"></i><span>Thoát Fullscreen</span>';
+        }
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+      });
+
+      // Activity reset listeners
+      ['mousemove', 'mousedown', 'scroll', 'touchstart', 'wheel'].forEach((evt) => {
+        window.addEventListener(evt, markUserActive, { passive: true });
+      });
+
+      // --- UI Controls ---
+      el.idleThresholdSelect.value = String(state.settings.idleThresholdSec);
+      el.toggleBeforeUnload.checked = Boolean(state.settings.beforeUnloadGuard);
+      el.toggleSound.checked = Boolean(state.settings.soundAlert);
+      el.togglePersist.checked = Boolean(state.settings.persistData);
+
+      el.idleThresholdSelect.addEventListener('change', (e) => {
+        state.settings.idleThresholdSec = Number(e.target.value) || 15;
+        lastActivityTs = Date.now();
+        saveState();
+        showToast(`Đã đặt ngưỡng Idle: ${state.settings.idleThresholdSec} giây`, 'info');
+      });
+
+      el.toggleBeforeUnload.addEventListener('change', (e) => {
+        state.settings.beforeUnloadGuard = e.target.checked;
+        saveState();
+        showToast(e.target.checked ? 'Đã bật cảnh báo trước khi thoát trang' : 'Đã tắt cảnh báo trước khi thoát trang', 'info');
+      });
+
+      el.toggleSound.addEventListener('change', (e) => {
+        state.settings.soundAlert = e.target.checked;
+        saveState();
+        if (e.target.checked) playAlertBeep();
+      });
+
+      el.togglePersist.addEventListener('change', (e) => {
+        state.settings.persistData = e.target.checked;
+        saveState();
+        renderAll();
+      });
+
+      el.btnPause.addEventListener('click', () => {
+        isMonitoring = !isMonitoring;
+        el.pauseBtnLabel.textContent = isMonitoring ? 'Tạm dừng' : 'Tiếp tục';
+        const iconName = isMonitoring ? 'pause' : 'play';
+        const iconEl = el.btnPause.querySelector('svg, i');
+        if (iconEl) iconEl.outerHTML = `<i data-lucide="${iconName}" class="w-4 h-4"></i>`;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (isMonitoring) {
+          lastActivityTs = Date.now();
+          lastHeartbeatTs = Date.now();
+          recordEvent('system', 'Tiếp tục giám sát WebActive', null, false);
+        } else {
+          recordEvent('system', 'Đã tạm dừng giám sát', null, false);
+        }
+        renderStatusPill();
+      });
+
+      // Reset Modal
+      el.btnOpenReset.addEventListener('click', () => {
+        el.resetModal.classList.remove('hidden');
+        el.resetModal.classList.add('flex');
+      });
+      el.btnCancelReset.addEventListener('click', () => {
+        el.resetModal.classList.add('hidden');
+        el.resetModal.classList.remove('flex');
+      });
+      el.btnConfirmReset.addEventListener('click', () => {
+        const keepSettings = Object.assign({}, state.settings);
+        state = defaultState();
+        state.settings = keepSettings;
+        isIdle = false;
+        lastActivityTs = Date.now();
+        safeRemoveStorage(STORAGE_KEY);
+        saveState();
+        el.resetModal.classList.add('hidden');
+        el.resetModal.classList.remove('flex');
+        recordEvent('system', 'Đã đặt lại toàn bộ bộ đếm và nhật ký', null, false);
+        showToast('Đã xóa dữ liệu và bắt đầu phiên mới', 'success');
+      });
+
+      // Chart Mode Switch
+      el.chartModeEvents.addEventListener('click', () => {
+        chartMode = 'events';
+        el.chartModeEvents.className = 'px-3 py-1 rounded-lg bg-white text-slate-900 shadow-xs transition';
+        el.chartModeTime.className = 'px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        updateChart();
+      });
+      el.chartModeTime.addEventListener('click', () => {
+        chartMode = 'time';
+        el.chartModeTime.className = 'px-3 py-1 rounded-lg bg-white text-slate-900 shadow-xs transition';
+        el.chartModeEvents.className = 'px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        updateChart();
+      });
+
+      // Log Filter
+      el.logFilterSelect.addEventListener('change', renderLogs);
+
+      // Quick Test Buttons
+      el.btnTestFullscreen.addEventListener('click', () => {
+        try {
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {
+              showToast('Trình duyệt không cho phép bật Fullscreen trong khung này', 'warn');
+            });
+          } else {
+            document.exitFullscreen().catch(() => {});
+          }
+        } catch (e) {
+          showToast('Trình duyệt không hỗ trợ Fullscreen API', 'warn');
+        }
+      });
+
+      el.btnTestStall.addEventListener('click', () => {
+        showToast('Đang giả lập treo trình duyệt trong 2.6 giây...', 'info');
+        setTimeout(() => {
+          const end = Date.now() + 2600;
+          while (Date.now() < end) { /* busy wait to test event loop stall detector */ }
+        }, 80);
+      });
+
+      el.btnTestStopLoad.addEventListener('click', () => {
+        try { window.stop(); } catch (e) {}
+        recordEvent('loadFreeze', 'Người dùng kích hoạt dừng tải trang (window.stop)', null, true);
+        el.loadStatusLabel.textContent = 'Đã gọi window.stop()';
+        showToast('Đã ghi nhận sự kiện dừng tải trang', 'warn');
+      });
+
+      el.btnTestReload.addEventListener('click', () => {
+        window.location.reload();
+      });
+
+      // Export & Copy
+      function downloadFile(filename, content, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      el.btnExportJson.addEventListener('click', () => {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          focusScore: computeFocusScore().score,
+          counts: state.counts,
+          timers: state.timers,
+          logs: state.logs
+        };
+        downloadFile(`webactive-report-${Date.now()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+        showToast('Đã xuất báo cáo JSON', 'success');
+      });
+
+      el.btnExportCsv.addEventListener('click', () => {
+        const header = ['Thoi_gian', 'ISO', 'Loai', 'Chi_tiet', 'Thoi_luong'];
+        const rows = state.logs.map((l) => [
+          l.time,
+          l.iso,
+          (CATEGORY_META[l.category] || CATEGORY_META.system).label,
+          `"${String(l.detail).replace(/"/g, '""')}"`,
+          l.duration
+        ].join(','));
+        const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+        downloadFile(`webactive-log-${Date.now()}.csv`, csv, 'text/csv;charset=utf-8;');
+        showToast('Đã xuất file CSV', 'success');
+      });
+
+      el.btnCopyReport.addEventListener('click', () => {
+        const { score, violations } = computeFocusScore();
+        const text = [
+          `=== BÁO CÁO WEBACTIVE ===`,
+          `Điểm tập trung: ${score}% | Tổng cảnh báo: ${violations}`,
+          `Thời gian tổng: ${formatTimeMMSS(state.timers.totalSec)} (Tập trung: ${formatTimeMMSS(state.timers.activeSec)}, Rời tab/Blur: ${formatTimeMMSS(state.timers.awaySec)}, Idle: ${formatTimeMMSS(state.timers.idleSec)})`,
+          `- Chuyển tab / Ẩn web: ${state.counts.tabSwitch}`,
+          `- Thoát web / Tải lại: ${state.counts.pageExit}`,
+          `- Mất tiêu điểm cửa sổ: ${state.counts.windowBlur}`,
+          `- Thiếu tập trung (Idle): ${state.counts.idle}`,
+          `- Dừng load / Đóng băng: ${state.counts.loadFreeze}`,
+          `- Chuột rời trang: ${state.counts.mouseLeave}`,
+          `- Gián đoạn mạng: ${state.counts.offline}`,
+          `- Copy / Phím tắt / Resize: ${state.counts.suspicious}`
+        ].join('\n');
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text)
+            .then(() => showToast('Đã sao chép báo cáo vào Clipboard', 'success'))
+            .catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Đã sao chép báo cáo vào Clipboard', 'success');
+        } catch (e) {
+          showToast('Không thể sao chép tự động', 'danger');
+        }
+        ta.remove();
+      }
+
+      // Initial Setup
+      el.envInfo.textContent = `${navigator.platform || 'Web'} • Viewport ${window.innerWidth}×${window.innerHeight}`;
+      if (document.readyState === 'complete') {
+        safeSetStorage(LOADING_FLAG_KEY, 'loaded');
+        el.loadStatusLabel.textContent = 'Hoàn tất (100%)';
+      } else {
+        el.loadStatusLabel.textContent = 'Đang tải...';
+      }
+
+      if (state.logs.length === 0) {
+        recordEvent('system', 'Bắt đầu phiên giám sát WebActive', null, false);
+      } else {
+        renderAll();
+      }
+
+      if (typeof lucide !== 'undefined') {
+        lucide.createIcons();
+      }
+      startLoop();
+    })();
+  </script>
+</body>
+</html>
